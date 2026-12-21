@@ -1193,44 +1193,39 @@
         });
     </script>
     <!-- ▼▼▼ ここから疑似PiP（常に前面表示）機能追加コード ▼▼▼ -->
+    <!-- ▼▼▼ ここから疑似PiP（修正版 v2） ▼▼▼ -->
     <style>
-        /* PiP起動フローティングバー */
         #pip-control-bar {
             position: fixed;
-            bottom: 16px;
-            right: 16px;
-            left: 16px;
-            max-width: 480px;
+            bottom: 12px;
+            right: 12px;
+            left: 12px;
+            max-width: 500px;
             margin: 0 auto;
-            background: linear-gradient(135deg, #0f172a, #1e293b);
+            background: rgba(15, 23, 42, 0.96);
             color: #fff;
-            padding: 12px 16px;
+            padding: 10px 14px;
             border-radius: 14px;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 10px;
-            z-index: 9999;
-            font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+            gap: 8px;
+            z-index: 99999;
+            font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
         }
 
         #pip-launch-btn {
             background: #3b82f6;
             color: #fff;
             border: none;
-            padding: 10px 16px;
+            padding: 10px 14px;
             border-radius: 10px;
             font-weight: bold;
-            font-size: 14px;
+            font-size: 13px;
             cursor: pointer;
             flex-shrink: 0;
-            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.5);
         }
-
-            #pip-launch-btn:active {
-                transform: scale(0.97);
-            }
 
         .pip-nav-group {
             display: flex;
@@ -1238,65 +1233,94 @@
         }
 
         .pip-step-btn {
-            background: rgba(255, 255, 255, 0.15);
+            background: rgba(255, 255, 255, 0.2);
             color: #fff;
             border: none;
             padding: 8px 12px;
             border-radius: 8px;
-            font-size: 13px;
+            font-size: 14px;
             font-weight: bold;
             cursor: pointer;
         }
 
-            .pip-step-btn:active {
-                background: rgba(255, 255, 255, 0.3);
-            }
-
         #pip-status-text {
-            font-size: 12px;
+            font-size: 11px;
             color: #cbd5e1;
             line-height: 1.3;
         }
+
+        #pip-error-box {
+            position: fixed;
+            bottom: 76px;
+            left: 12px;
+            right: 12px;
+            max-width: 500px;
+            margin: 0 auto;
+            background: #fee2e2;
+            color: #991b1b;
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            display: none;
+            z-index: 99999;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
     </style>
 
-    <!-- 画面下部の操作バー -->
+    <div id="pip-error-box"></div>
+
     <div id="pip-control-bar">
         <div id="pip-status-text">
-            <strong style="color:#fff; display:block; font-size:13px;">予約画面と並べて表示</strong>
-            <span id="pip-current-label">ステップ 1 準備完了</span>
+            <strong style="color:#fff; display:block; font-size:12px;">予約ガイド小窓</strong>
+            <span id="pip-current-label">読込中...</span>
         </div>
         <div class="pip-nav-group">
-            <button type="button" class="pip-step-btn" id="pip-prev-btn" title="前のステップ">◀</button>
-            <button type="button" class="pip-step-btn" id="pip-next-btn" title="次のステップ">▶</button>
+            <button type="button" class="pip-step-btn" id="pip-prev-btn">◀</button>
+            <button type="button" class="pip-step-btn" id="pip-next-btn">▶</button>
         </div>
         <button type="button" id="pip-launch-btn">📺 小窓表示</button>
     </div>
 
-    <!-- 疑似PiP生成用の非表示要素 -->
-    <canvas id="pip-canvas" width="1280" height="720" style="display:none;"></canvas>
-    <video id="pip-video" muted playsinline style="position:fixed; width:1px; height:1px; opacity:0.01; pointer-events:none;"></video>
+    <canvas id="pip-canvas" width="960" height="540" style="display:none;"></canvas>
+    <video id="pip-video" muted playsinline autoplay style="position:fixed; width:2px; height:2px; opacity:0.01; pointer-events:none; bottom:0; right:0;"></video>
 
     <script>
         (function() {
-        // 1. ページ内のステップ要素を自動抽出（v16の構造に対応）
-        const stepElements = Array.from(document.querySelectorAll('.step-card, .step, section, [class*="step"]'))
-        .filter(el => el.querySelector('img') && el.innerText.trim().length > 10);
+        const errBox = document.getElementById('pip-error-box');
+        function showError(msg) {
+        errBox.textContent = msg;
+        errBox.style.display = 'block';
+        setTimeout(() => { errBox.style.display = 'none'; }, 7000);
+        }
 
-        // 抽出できない場合は画像ごとに親要素から収集するフォールバック
-        const stepsData = (stepElements.length > 0 ? stepElements : Array.from(document.querySelectorAll('img')).map(img => img.parentElement))
-        .map((el, idx) => {
-        const img = el.querySelector('img');
-        // テキストを整形（長すぎる場合は要約的に切り出し）
-        const rawText = el.innerText.replace(/\s+/g, ' ').trim();
-        return {
-        index: idx,
-        title: `STEP ${idx + 1}`,
-        text: rawText,
-        imgElement: img
-        };
+        // 1. 重複しないように「画像」を起点として1ステップずつ正確に抽出
+        const allImgs = Array.from(document.querySelectorAll('img')).filter(img => {
+        const src = img.getAttribute('src') || '';
+        return src.length > 0 && !img.closest('#pip-control-bar');
         });
 
-        if (stepsData.length === 0) return;
+        // 同じ画像を除外しつつステップ配列を作成
+        const stepsData = [];
+        const seenImg = new Set();
+
+        allImgs.forEach((img) => {
+        if (seenImg.has(img)) return;
+        seenImg.add(img);
+
+        // 画像の親要素から説明テキストを取得（親を最大2階層まで辿る）
+        let container = img.parentElement;
+        let text = container ? container.innerText.replace(/\s+/g, ' ').trim() : '';
+        if (text.length < 10 && container && container.parentElement) {
+        container = container.parentElement;
+        text = container.innerText.replace(/\s+/g, ' ').trim();
+        }
+
+        stepsData.push({
+        imgElement: img,
+        scrollTarget: container || img,
+        text: text || `ステップ ${stepsData.length + 1}`
+        });
+        });
 
         let currentIndex = 0;
         let isPipActive = false;
@@ -1310,149 +1334,128 @@
         const nextBtn = document.getElementById('pip-next-btn');
         const currentLabel = document.getElementById('pip-current-label');
 
-        // 2. Canvasに現在のステップ（左：画像、右：操作説明）を描画する関数
+        if (stepsData.length === 0) {
+        currentLabel.textContent = 'ステップ画像が見つかりません';
+        return;
+        }
+
+        // 2. Canvas描画（軽量化のため 960x540）
         function drawStepToCanvas(index) {
         const step = stepsData[index];
         if (!step) return;
 
-        const W = canvas.width;  // 1280
-        const H = canvas.height; // 720
+        const W = canvas.width;
+        const H = canvas.height;
 
-        // 背景クリア
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, 0, W, H);
 
-        // 左エリア（スマホ画面スクショ表示枠）
-        const leftAreaW = 520;
+        // 左側：スクリーンショット
+        const leftW = 390;
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(24, 24, leftAreaW - 48, H - 48);
+        ctx.fillRect(16, 16, leftW - 32, H - 32);
 
         const img = step.imgElement;
         if (img && img.complete && img.naturalWidth > 0) {
-        const boxW = leftAreaW - 68;
-        const boxH = H - 68;
+        const boxW = leftW - 44;
+        const boxH = H - 44;
         const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
-        const drawW = img.naturalWidth * scale;
-        const drawH = img.naturalHeight * scale;
-        const drawX = 34 + (boxW - drawW) / 2;
-        const drawY = 34 + (boxH - drawH) / 2;
-        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        ctx.drawImage(img, 22 + (boxW - dw) / 2, 22 + (boxH - dh) / 2, dw, dh);
         }
 
-        // 右エリア（テキスト・指示エリア）
-        const rightX = leftAreaW + 20;
-        const rightW = W - rightX - 36;
+        // 右側：ステップ番号＋説明テキスト
+        const rx = leftW + 14;
+        const rw = W - rx - 24;
 
-        // ステップバッジ
         ctx.fillStyle = '#3b82f6';
-        ctx.beginPath();
-        ctx.roundRect(rightX, 36, 220, 56, 12);
-        ctx.fill();
-
+        ctx.fillRect(rx, 24, 170, 42);
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 30px sans-serif';
+        ctx.font = 'bold 24px sans-serif';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`${step.title} / ${stepsData.length}`, rightX + 24, 64);
+        ctx.fillText(`STEP ${index + 1} / ${stepsData.length}`, rx + 14, 45);
 
-        // 操作ガイド本文（自動折り返し描画）
         ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 38px sans-serif';
+        ctx.font = 'bold 28px sans-serif';
         ctx.textBaseline = 'top';
-        wrapText(ctx, step.text, rightX, 125, rightW, 54, 8);
+        wrapText(ctx, step.text, rx, 86, rw, 40, 9);
 
-        // フッター操作ヒント（PiPの次へボタン誘導）
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '24px sans-serif';
-        ctx.fillText('▶ 小窓の「次へ(⏭)」ボタンで次の手順へ進みます', rightX, H - 64);
-
-        // UIラベル更新
-        currentLabel.textContent = `ステップ ${index + 1} / ${stepsData.length} 表示中`;
+        currentLabel.textContent = `ステップ ${index + 1} / ${stepsData.length}`;
         }
 
-        // 日本語対応テキスト折り返しヘルパー
         function wrapText(context, text, x, y, maxWidth, lineHeight, maxLines) {
         const chars = Array.from(text);
         let line = '';
-        let lineCount = 0;
-
+        let count = 0;
         for (let i = 0; i < chars.length; i++) {
-        const testLine = line + chars[i];
-        const metrics = context.measureText(testLine);
-        if (metrics.width > maxWidth && i > 0) {
-        context.fillText(line, x, y + lineCount * lineHeight);
+        const test = line + chars[i];
+        if (context.measureText(test).width > maxWidth && i > 0) {
+        context.fillText(line, x, y + count * lineHeight);
         line = chars[i];
-        lineCount++;
-        if (lineCount >= maxLines - 1) {
-        // 最終行は省略記号
-        let lastLine = line;
-        while (i + 1 < chars.length && context.measureText(lastLine + chars[i + 1] + '…').width <= maxWidth) {
-        i++;
-        lastLine += chars[i];
-        }
-        context.fillText(lastLine + (i < chars.length - 1 ? '…' : ''), x, y + lineCount * lineHeight);
+        count++;
+        if (count >= maxLines - 1) {
+        context.fillText(line + '…', x, y + count * lineHeight);
         return;
         }
         } else {
-        line = testLine;
+        line = test;
         }
         }
-        context.fillText(line, x, y + lineCount * lineHeight);
+        context.fillText(line, x, y + count * lineHeight);
         }
 
-        // 3. ステップ移動処理
+        // 3. ステップ移動
         function goToStep(newIndex) {
         if (newIndex < 0) newIndex = 0;
         if (newIndex >= stepsData.length) newIndex = stepsData.length - 1;
         currentIndex = newIndex;
         drawStepToCanvas(currentIndex);
-        updateMediaSessionMetadata();
+        updateMediaSession();
 
-        // 元ページの該当箇所へもスクロール同期
-        const targetEl = stepsData[currentIndex].imgElement;
-        if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const target = stepsData[currentIndex].scrollTarget;
+        if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
         }
 
-        // 4. PiP小窓の「次へ(⏭)」「前へ(⏮)」ボタンにページ送りを割り当て
-        function setupMediaSession() {
+        function updateMediaSession() {
         if (!('mediaSession' in navigator)) return;
-
-        updateMediaSessionMetadata();
-
-        try {
-        navigator.mediaSession.setActionHandler('nexttrack', () => {
-        goToStep(currentIndex + 1);
-        });
-        navigator.mediaSession.setActionHandler('previoustrack', () => {
-        goToStep(currentIndex - 1);
-        });
-        // 一時停止ボタンを押したときも「次へ」進めたい場合の補助（任意）
-        navigator.mediaSession.setActionHandler('seekforward', () => {
-        goToStep(currentIndex + 1);
-        });
-        navigator.mediaSession.setActionHandler('seekbackward', () => {
-        goToStep(currentIndex - 1);
-        });
-        } catch (e) {
-        console.log('MediaSession action setup:', e);
-        }
-        }
-
-        function updateMediaSessionMetadata() {
-        if (!('mediaSession' in navigator)) return;
-        const step = stepsData[currentIndex];
         navigator.mediaSession.metadata = new MediaMetadata({
         title: `ステップ ${currentIndex + 1} / ${stepsData.length}`,
-        artist: 'ふじみ野市 施設予約ガイド',
-        album: step ? step.text.slice(0, 40) : ''
+        artist: 'ふじみ野市 予約ガイド'
         });
+        try {
+        navigator.mediaSession.setActionHandler('nexttrack', () => goToStep(currentIndex + 1));
+        navigator.mediaSession.setActionHandler('previoustrack', () => goToStep(currentIndex - 1));
+        } catch (e) {}
         }
 
-        // 5. PiP起動・終了処理
-        async function togglePiP() {
+        // 4. 初回ロード時に裏でストリームを準備しておく（タップ時のエラー防止）
+        let streamReady = false;
+        function prepareStream() {
+        if (streamReady) return;
         try {
-        // すでにPiP中なら終了
+        drawStepToCanvas(currentIndex);
+        if (typeof canvas.captureStream === 'function') {
+        video.srcObject = canvas.captureStream(10);
+        streamReady = true;
+        }
+        } catch (e) {
+        console.error(e);
+        }
+        }
+
+        // 5. PiP起動処理
+        async function togglePiP() {
+        errBox.style.display = 'none';
+
+        if (location.protocol === 'file:') {
+        showError('注意：スマホの「ファイル」から直接開くと制限で小窓が使えません。Web上（https://）に置いて開いてください。');
+        }
+
+        try {
+        // 終了処理
         if (document.pictureInPictureElement) {
         await document.exitPictureInPicture();
         return;
@@ -1462,49 +1465,41 @@
         return;
         }
 
-        // 初回描画
+        prepareStream();
         drawStepToCanvas(currentIndex);
 
-        // Canvasから映像ストリームを生成（省電力のため10fps）
-        if (!video.srcObject) {
-        const stream = canvas.captureStream(10);
-        video.srcObject = stream;
-        }
-
-        // ストリーム維持のため定期的に再描画
         if (renderTimer) clearInterval(renderTimer);
-        renderTimer = setInterval(() => {
-        drawStepToCanvas(currentIndex);
-        }, 500);
+        renderTimer = setInterval(() => drawStepToCanvas(currentIndex), 400);
 
+        // 再生を開始（これが完了しないとPiPに入れない）
         await video.play();
-        setupMediaSession();
+        updateMediaSession();
 
-        // ブラウザ別のPiP呼び出し（Chrome/Android と iOS Safari 両対応）
-        if (video.requestPictureInPicture) {
+        // Chrome / Android
+        if (typeof video.requestPictureInPicture === 'function') {
         await video.requestPictureInPicture();
-        } else if (video.webkitSetPresentationMode) {
+        }
+        // iPhone Safari
+        else if (typeof video.webkitSetPresentationMode === 'function') {
         video.webkitSetPresentationMode('picture-in-picture');
         } else {
-        alert('お使いのブラウザは小窓表示（PiP）に対応していない可能性があります。SafariまたはChromeでお試しください。');
+        showError('お使いのブラウザは小窓表示（PiP）に非対応です。SafariまたはChromeで開いてください。');
         }
         } catch (err) {
-        console.error('PiP起動エラー:', err);
-        alert('小窓の起動に失敗しました。画面を一度タップしてから再度「小窓表示」を押してください。');
+        showError(`起動エラー: ${err.name || '制限'} - 画面を1度タップしてから再度押すか、Web URL（https）から開いてください。`);
         }
         }
 
-        // イベントリスナー登録
+        // ボタン登録
         launchBtn.addEventListener('click', togglePiP);
-        prevBtn.addEventListener('click', () => goToStep(currentIndex - 1));
-        nextBtn.addEventListener('click', () => goToStep(currentIndex + 1));
+        prevBtn.addEventListener('click', (e) => { e.preventDefault(); goToStep(currentIndex - 1); });
+        nextBtn.addEventListener('click', (e) => { e.preventDefault(); goToStep(currentIndex + 1); });
 
         video.addEventListener('enterpictureinpicture', () => {
         isPipActive = true;
-        launchBtn.textContent = '❌ 小窓を閉じる';
+        launchBtn.textContent = '❌ 閉じる';
         launchBtn.style.background = '#ef4444';
         });
-
         video.addEventListener('leavepictureinpicture', () => {
         isPipActive = false;
         launchBtn.textContent = '📺 小窓表示';
@@ -1512,33 +1507,11 @@
         if (renderTimer) clearInterval(renderTimer);
         });
 
-        // スクロール位置に合わせて現在のステップを自動追従（PiP未起動時）
-        window.addEventListener('scroll', () => {
-        if (isPipActive) return;
-        const centerY = window.innerHeight / 2;
-        let closestIdx = currentIndex;
-        let minDist = Infinity;
-
-        stepsData.forEach((step, idx) => {
-        if (!step.imgElement) return;
-        const rect = step.imgElement.getBoundingClientRect();
-        const dist = Math.abs((rect.top + rect.bottom) / 2 - centerY);
-        if (dist < minDist) {
-        minDist = dist;
-        closestIdx = idx;
-        }
-        });
-
-        if (closestIdx !== currentIndex) {
-        currentIndex = closestIdx;
-        currentLabel.textContent = `ステップ ${currentIndex + 1} / ${stepsData.length}`;
-        }
-        }, { passive: true });
-
-        // 初期描画
+        // 初期表示
         drawStepToCanvas(0);
         })();
     </script>
+    <!-- ▲▲▲ ここまで疑似PiP（修正版 v2） ▲▲▲ -->
     <!-- ▲▲▲ ここまで疑似PiP（常に前面表示）機能追加コード ▲▲▲ -->
 </body>
 </html>
