@@ -1194,6 +1194,7 @@
     </script>
     <!-- ▼▼▼ ここから疑似PiP（常に前面表示）機能追加コード ▼▼▼ -->
     <!-- ▼▼▼ ここから疑似PiP（修正版 v2） ▼▼▼ -->
+    <!-- ▼▼▼ ここから疑似PiP（修正版 v3：iPhoneエラー対策済み） ▼▼▼ -->
     <style>
         #pip-control-bar {
             position: fixed;
@@ -1293,13 +1294,11 @@
         setTimeout(() => { errBox.style.display = 'none'; }, 7000);
         }
 
-        // 1. 重複しないように「画像」を起点として1ステップずつ正確に抽出
         const allImgs = Array.from(document.querySelectorAll('img')).filter(img => {
         const src = img.getAttribute('src') || '';
         return src.length > 0 && !img.closest('#pip-control-bar');
         });
 
-        // 同じ画像を除外しつつステップ配列を作成
         const stepsData = [];
         const seenImg = new Set();
 
@@ -1307,7 +1306,6 @@
         if (seenImg.has(img)) return;
         seenImg.add(img);
 
-        // 画像の親要素から説明テキストを取得（親を最大2階層まで辿る）
         let container = img.parentElement;
         let text = container ? container.innerText.replace(/\s+/g, ' ').trim() : '';
         if (text.length < 10 && container && container.parentElement) {
@@ -1339,7 +1337,6 @@
         return;
         }
 
-        // 2. Canvas描画（軽量化のため 960x540）
         function drawStepToCanvas(index) {
         const step = stepsData[index];
         if (!step) return;
@@ -1350,7 +1347,6 @@
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, 0, W, H);
 
-        // 左側：スクリーンショット
         const leftW = 390;
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(16, 16, leftW - 32, H - 32);
@@ -1365,7 +1361,6 @@
         ctx.drawImage(img, 22 + (boxW - dw) / 2, 22 + (boxH - dh) / 2, dw, dh);
         }
 
-        // 右側：ステップ番号＋説明テキスト
         const rx = leftW + 14;
         const rw = W - rx - 24;
 
@@ -1405,7 +1400,6 @@
         context.fillText(line, x, y + count * lineHeight);
         }
 
-        // 3. ステップ移動
         function goToStep(newIndex) {
         if (newIndex < 0) newIndex = 0;
         if (newIndex >= stepsData.length) newIndex = stepsData.length - 1;
@@ -1431,7 +1425,6 @@
         } catch (e) {}
         }
 
-        // 4. 初回ロード時に裏でストリームを準備しておく（タップ時のエラー防止）
         let streamReady = false;
         function prepareStream() {
         if (streamReady) return;
@@ -1446,18 +1439,13 @@
         }
         }
 
-        // 5. PiP起動処理
-        async function togglePiP() {
+        // iPhone SafariのNotAllowedError完全対策版
+        function togglePiP() {
         errBox.style.display = 'none';
 
-        if (location.protocol === 'file:') {
-        showError('注意：スマホの「ファイル」から直接開くと制限で小窓が使えません。Web上（https://）に置いて開いてください。');
-        }
-
         try {
-        // 終了処理
         if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
+        document.exitPictureInPicture();
         return;
         }
         if (video.webkitPresentationMode === 'picture-in-picture') {
@@ -1471,26 +1459,27 @@
         if (renderTimer) clearInterval(renderTimer);
         renderTimer = setInterval(() => drawStepToCanvas(currentIndex), 400);
 
-        // 再生を開始（これが完了しないとPiPに入れない）
-        await video.play();
+        const playPromise = video.play();
+        if (playPromise !== undefined) {
+        playPromise.then(() => {
         updateMediaSession();
-
-        // Chrome / Android
-        if (typeof video.requestPictureInPicture === 'function') {
-        await video.requestPictureInPicture();
+        }).catch(() => {});
         }
-        // iPhone Safari
-        else if (typeof video.webkitSetPresentationMode === 'function') {
+
+        if (typeof video.webkitSetPresentationMode === 'function') {
         video.webkitSetPresentationMode('picture-in-picture');
+        } else if (typeof video.requestPictureInPicture === 'function') {
+        video.requestPictureInPicture().catch(err => {
+        showError(`起動エラー: ${err.name} - もう一度「小窓表示」を押してください。`);
+        });
         } else {
-        showError('お使いのブラウザは小窓表示（PiP）に非対応です。SafariまたはChromeで開いてください。');
+        showError('お使いのブラウザは小窓表示（PiP）に非対応です。');
         }
         } catch (err) {
-        showError(`起動エラー: ${err.name || '制限'} - 画面を1度タップしてから再度押すか、Web URL（https）から開いてください。`);
+        showError(`起動エラー: ${err.name || '制限'} - 画面を一度タップしてから再度押してください。`);
         }
         }
 
-        // ボタン登録
         launchBtn.addEventListener('click', togglePiP);
         prevBtn.addEventListener('click', (e) => { e.preventDefault(); goToStep(currentIndex - 1); });
         nextBtn.addEventListener('click', (e) => { e.preventDefault(); goToStep(currentIndex + 1); });
@@ -1507,10 +1496,10 @@
         if (renderTimer) clearInterval(renderTimer);
         });
 
-        // 初期表示
         drawStepToCanvas(0);
         })();
     </script>
+    <!-- ▲▲▲ ここまで疑似PiP（修正版 v3） ▲▲▲ -->
     <!-- ▲▲▲ ここまで疑似PiP（修正版 v2） ▲▲▲ -->
     <!-- ▲▲▲ ここまで疑似PiP（常に前面表示）機能追加コード ▲▲▲ -->
 </body>
